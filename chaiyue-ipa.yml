@@ -1,0 +1,90 @@
+name: Build Chaiyue IPA
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/chaiyue-ipa.yml']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Lincb522/Chaiyue 的分支或提交"
+        required: false
+        default: "main"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Checkout upstream Chaiyue
+        uses: actions/checkout@v4
+        with:
+          repository: Lincb522/Chaiyue
+          ref: ${{ github.event.inputs.ref || 'main' }}
+          path: src
+
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -z "$X" ] && X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Fetch sherpa-onnx frameworks
+        working-directory: src
+        run: bash App/Tools/fetch_kokoro.sh
+
+      - name: Generate project
+        working-directory: src/App
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild -project App/Chaiyue.xcodeproj -list || true
+          xcodebuild \
+            -project App/Chaiyue.xcodeproj \
+            -scheme Chaiyue \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/DerivedData" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 300
+
+      - name: Package IPA
+        working-directory: src
+        run: |
+          APP=$(find DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry ../Chaiyue-unsigned.ipa Payload
+          cd .. && ls -lh Chaiyue-unsigned.ipa
+          echo "SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chaiyue-unsigned-ipa
+          path: src/Chaiyue-unsigned.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${SHA}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" src/Chaiyue-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "柴阅 未签名 IPA (${SHA})" \
+            --notes "从 Lincb522/Chaiyue@${SHA} 自动编译的未签名 IPA，需要自行签名（TrollStore / 全能签 / Sideloadly 等）后安装。"
