@@ -42,6 +42,24 @@ jobs:
         working-directory: src
         run: bash App/Tools/fetch_kokoro.sh
 
+      - name: Remove launch welcome animation
+        working-directory: src/App/Sources
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path('Shell/RootView.swift')
+          s = root.read_text()
+          s2 = re.sub(r'\n\s*WelcomeOverlay\(\)\s*\n\s*\.zIndex\(3\)', '', s)
+          assert s2 != s, 'WelcomeOverlay not found'
+          root.write_text(s2)
+          model = pathlib.Path('App/AppModel.swift')
+          m = model.read_text()
+          m2 = m.replace('var launched = false', 'var launched = true', 1)
+          assert m2 != m, 'launched flag not found'
+          model.write_text(m2)
+          print('welcome animation removed')
+          PY
+
       - name: Generate project
         working-directory: src/App
         run: xcodegen generate
