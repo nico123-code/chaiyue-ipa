@@ -64,3 +64,57 @@ assert s.count(anchor) == 1, 'look() anchor not found'
 s = s.replace(anchor, func.lstrip('\n') + '\n' + anchor, 1)
 p.write_text(s)
 print('default theme cherry decor applied')
+
+# ---- 阅读时隐藏状态栏（时间/电量/信号）----
+# SwiftUI 的 .statusBarHidden 被导航栈截走不生效；改用一个带根控制器、点按穿透的透明高层窗口接管状态栏
+sb = pathlib.Path('Shell/StatusBarHider.swift')
+sb.write_text('''import UIKit
+
+/// 阅读时隐藏状态栏：显示一个带根控制器的透明窗口（点按全部穿透），由它的 prefersStatusBarHidden 接管
+@MainActor
+enum StatusBarHider {
+    private static var window: StatusBarWindow?
+
+    static func set(_ hidden: Bool) {
+        if hidden {
+            if window == nil,
+               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+                let w = StatusBarWindow(windowScene: scene)
+                w.rootViewController = StatusBarController()
+                w.backgroundColor = .clear
+                w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+                window = w
+            }
+            window?.isHidden = false
+            window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+            window?.rootViewController?.setNeedsUpdateOfHomeIndicatorAutoHidden()
+        } else {
+            window?.isHidden = true
+        }
+    }
+}
+
+private final class StatusBarController: UIViewController {
+    override func loadView() {
+        view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+    }
+    override var prefersStatusBarHidden: Bool { true }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+}
+
+private final class StatusBarWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+''')
+rc = pathlib.Path('Reader/ReaderContainer.swift')
+c = rc.read_text()
+a1 = '{ _, v in app.readerBarsHidden = !v }'
+a2 = '.onDisappear { app.readerBarsHidden = false }'
+assert c.count(a1) == 1 and c.count(a2) == 1, 'reader status hooks not found'
+c = c.replace(a1, '{ _, v in app.readerBarsHidden = !v; StatusBarHider.set(!v) }', 1)
+c = c.replace(a2, '.onDisappear { app.readerBarsHidden = false; StatusBarHider.set(false) }', 1)
+rc.write_text(c)
+print('status bar hider window added')
