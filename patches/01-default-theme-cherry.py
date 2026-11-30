@@ -66,47 +66,66 @@ p.write_text(s)
 print('default theme cherry decor applied')
 
 # ---- 阅读时隐藏状态栏（时间/电量/信号）----
-# SwiftUI 的 .statusBarHidden 被导航栈截走不生效；改用一个带根控制器、点按穿透的透明高层窗口接管状态栏
+# SwiftUI .statusBarHidden 与透明高层窗口真机都不生效；改为运行时替换主窗口根控制器的 prefersStatusBarHidden
 sb = pathlib.Path('Shell/StatusBarHider.swift')
 sb.write_text('''import UIKit
+import ObjectiveC
 
-/// 阅读时隐藏状态栏：显示一个带根控制器的透明窗口（点按全部穿透），由它的 prefersStatusBarHidden 接管
+/// 阅读时隐藏状态栏。SwiftUI 的 .statusBarHidden 和高层透明窗口在真机上都不生效，
+/// 这里直接改主窗口根控制器（及其类）的 prefersStatusBarHidden / childForStatusBarHidden，再请求刷新
 @MainActor
 enum StatusBarHider {
-    private static var window: StatusBarWindow?
+    nonisolated(unsafe) static var hidden = false
+    nonisolated(unsafe) private static var patched = Set<ObjectIdentifier>()
 
-    static func set(_ hidden: Bool) {
-        if hidden {
-            if window == nil,
-               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
-                let w = StatusBarWindow(windowScene: scene)
-                w.rootViewController = StatusBarController()
-                w.backgroundColor = .clear
-                w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-                window = w
+    static func set(_ value: Bool) {
+        hidden = value
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene else { continue }
+            for window in scene.windows {
+                guard let root = window.rootViewController else { continue }
+                patch(type(of: root))
+                var vc: UIViewController? = root
+                while let c = vc {
+                    patch(type(of: c))
+                    c.setNeedsStatusBarAppearanceUpdate()
+                    c.setNeedsUpdateOfHomeIndicatorAutoHidden()
+                    vc = c.presentedViewController
+                }
             }
-            window?.isHidden = false
-            window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
-            window?.rootViewController?.setNeedsUpdateOfHomeIndicatorAutoHidden()
-        } else {
-            window?.isHidden = true
         }
     }
-}
 
-private final class StatusBarController: UIViewController {
-    override func loadView() {
-        view = UIView()
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
+    nonisolated private static func patch(_ cls: AnyClass) {
+        let id = ObjectIdentifier(cls)
+        guard !patched.contains(id) else { return }
+        patched.insert(id)
+        let hiddenSel = #selector(getter: UIViewController.prefersStatusBarHidden)
+        let origHidden = class_getMethodImplementation(cls, hiddenSel)
+        typealias BoolFn = @convention(c) (AnyObject, Selector) -> Bool
+        let callHidden = unsafeBitCast(origHidden, to: BoolFn.self)
+        let hiddenBlock: @convention(block) (AnyObject) -> Bool = { obj in
+            StatusBarHider.hidden || callHidden(obj, hiddenSel)
+        }
+        class_replaceMethod(cls, hiddenSel, imp_implementationWithBlock(hiddenBlock), "B@:")
+
+        let childSel = #selector(getter: UIViewController.childForStatusBarHidden)
+        let origChild = class_getMethodImplementation(cls, childSel)
+        typealias ObjFn = @convention(c) (AnyObject, Selector) -> UIViewController?
+        let callChild = unsafeBitCast(origChild, to: ObjFn.self)
+        let childBlock: @convention(block) (AnyObject) -> UIViewController? = { obj in
+            StatusBarHider.hidden ? nil : callChild(obj, childSel)
+        }
+        class_replaceMethod(cls, childSel, imp_implementationWithBlock(childBlock), "@@:")
+
+        let homeSel = #selector(getter: UIViewController.prefersHomeIndicatorAutoHidden)
+        let origHome = class_getMethodImplementation(cls, homeSel)
+        let callHome = unsafeBitCast(origHome, to: BoolFn.self)
+        let homeBlock: @convention(block) (AnyObject) -> Bool = { obj in
+            StatusBarHider.hidden || callHome(obj, homeSel)
+        }
+        class_replaceMethod(cls, homeSel, imp_implementationWithBlock(homeBlock), "B@:")
     }
-    override var prefersStatusBarHidden: Bool { true }
-    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
-    override var prefersHomeIndicatorAutoHidden: Bool { true }
-}
-
-private final class StatusBarWindow: UIWindow {
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 ''')
 rc = pathlib.Path('Reader/ReaderContainer.swift')
