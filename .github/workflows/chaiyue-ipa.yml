@@ -70,6 +70,11 @@ jobs:
           assert v2 != v, 'scroll title label not found'
           vc.write_text(v2)
           print('scroll chapter title removed')
+          v = vc.read_text()
+          v2 = v.replace('clip.layer.mask = fade', '_ = fade', 1).replace('private static let topInset: CGFloat = 100', 'private static let topInset: CGFloat = 50', 1)
+          assert v2.count('_ = fade') == 1 and 'topInset: CGFloat = 50' in v2, 'scroll fade/topInset not found'
+          vc.write_text(v2)
+          print('scroll top fade removed, top inset 50')
           PY
 
       - name: Generate project
