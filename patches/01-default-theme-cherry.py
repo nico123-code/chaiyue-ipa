@@ -175,3 +175,12 @@ assert w.count(anchor) == 1, 'island addSubview anchor not found'
 w = w.replace(anchor, '        window.rootViewController = IslandStatusController()\n' + anchor, 1)
 iw.write_text(w)
 print('island window status controller added')
+
+# ---- 滚动模式：点上方/下方不翻页，任意位置点按都只呼出/收起菜单 ----
+vc = pathlib.Path('Reader/VerticalController.swift')
+v = vc.read_text()
+tap_old = '        if model.menuVisible || (y > height / 3 && y < height * 2 / 3) {\n            onCenterTap?()\n            return\n        }\n'
+assert v.count(tap_old) == 1, 'vertical tap anchor not found'
+v = v.replace(tap_old, '        _ = y\n        onCenterTap?()\n        return\n', 1)
+vc.write_text(v)
+print('vertical tap = menu only')
