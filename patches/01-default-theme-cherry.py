@@ -85,7 +85,16 @@ enum StatusBarHider {
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows {
-                guard let root = window.rootViewController else { continue }
+                guard let root = window.rootViewController else {
+                    notes.append("\\(Int(window.windowLevel.rawValue))/\\(String(describing: type(of: window)).prefix(14))/-\\(window.isHidden ? "h" : "")")
+                    continue
+                }
+                if root is IslandStatusController {
+                    root.setNeedsStatusBarAppearanceUpdate()
+                    root.setNeedsUpdateOfHomeIndicatorAutoHidden()
+                    notes.append("\\(Int(window.windowLevel.rawValue))/Island/\\(root.prefersStatusBarHidden ? "H" : "S")")
+                    continue
+                }
                 patch(type(of: root))
                 notes.append("\\(Int(window.windowLevel.rawValue))/\\(String(describing: type(of: root)).prefix(18))/\\(root.prefersStatusBarHidden ? "H" : "S")\\(window.isKeyWindow ? "*" : "")")
                 var vc: UIViewController? = root
@@ -131,6 +140,23 @@ enum StatusBarHider {
         class_replaceMethod(cls, homeSel, imp_implementationWithBlock(homeBlock), "B@:")
     }
 }
+
+/// 灵动岛窗口的根控制器：iOS 26 上没有根控制器的最高层窗口也会决定状态栏（按默认显示），
+/// 所以给它一个透明、不接收点按的根控制器，状态栏偏好转给主窗口，阅读时直接隐藏
+final class IslandStatusController: UIViewController {
+    override func loadView() {
+        view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+    }
+    private var main: UIViewController? {
+        view.window?.windowScene?.windows.first { $0.windowLevel == .normal && $0.rootViewController != nil }?.rootViewController
+    }
+    override var prefersStatusBarHidden: Bool { StatusBarHider.hidden || (main?.prefersStatusBarHidden ?? false) }
+    override var preferredStatusBarStyle: UIStatusBarStyle { main?.preferredStatusBarStyle ?? .default }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+    override var prefersHomeIndicatorAutoHidden: Bool { StatusBarHider.hidden }
+}
 ''')
 rc = pathlib.Path('Reader/ReaderContainer.swift')
 c = rc.read_text()
@@ -141,3 +167,11 @@ c = c.replace(a1, '{ _, v in app.readerBarsHidden = !v; let r = StatusBarHider.s
 c = c.replace(a2, '.onDisappear { app.readerBarsHidden = false; StatusBarHider.set(false) }', 1)
 rc.write_text(c)
 print('status bar hider window added')
+
+iw = pathlib.Path('Shell/IslandWindow.swift')
+w = iw.read_text()
+anchor = '        window.addSubview(host.view)\n'
+assert w.count(anchor) == 1, 'island addSubview anchor not found'
+w = w.replace(anchor, '        window.rootViewController = IslandStatusController()\n' + anchor, 1)
+iw.write_text(w)
+print('island window status controller added')
