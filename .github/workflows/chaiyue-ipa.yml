@@ -91,6 +91,15 @@ jobs:
           print('reader status bar hidden via root')
           PY
 
+      - name: Checkout patches
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: Default theme cherry title
+        working-directory: src/App/Sources
+        run: python3 "$GITHUB_WORKSPACE/self/patches/01-default-theme-cherry.py"
+
       - name: Generate project
         working-directory: src/App
         run: xcodegen generate
