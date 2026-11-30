@@ -64,6 +64,12 @@ jobs:
           assert t2 != t, 'Me stats not found'
           me.write_text(t2)
           print('me stats removed')
+          vc = pathlib.Path('Reader/VerticalController.swift')
+          v = vc.read_text()
+          v2 = v.replace('view.addSubview(titleLabel)', 'titleLabel.isHidden = true', 1)
+          assert v2 != v, 'scroll title label not found'
+          vc.write_text(v2)
+          print('scroll chapter title removed')
           PY
 
       - name: Generate project
