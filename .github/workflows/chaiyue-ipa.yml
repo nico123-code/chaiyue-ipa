@@ -75,6 +75,20 @@ jobs:
           assert v2.count('_ = fade') == 1 and 'topInset: CGFloat = 50' in v2, 'scroll fade/topInset not found'
           vc.write_text(v2)
           print('scroll top fade removed, top inset 50')
+          a = model.read_text()
+          a2 = a.replace('    var reader: ReaderLaunch?\n', '    var reader: ReaderLaunch?\n    var readerBarsHidden = false\n', 1)
+          assert a2 != a, 'reader var not found'
+          model.write_text(a2)
+          r = root.read_text()
+          r2 = r.replace('.statusBarHidden(IslandOverlay.hasIsland && (', '.statusBarHidden(app.readerBarsHidden || IslandOverlay.hasIsland && (', 1)
+          assert r2 != r, 'root statusBarHidden not found'
+          root.write_text(r2)
+          rc = pathlib.Path('Reader/ReaderContainer.swift')
+          c = rc.read_text()
+          c2 = c.replace('        .statusBarHidden(!model.menuVisible)\n', '        .statusBarHidden(!model.menuVisible)\n        .onChange(of: model.menuVisible, initial: true) { _, v in app.readerBarsHidden = !v }\n        .onDisappear { app.readerBarsHidden = false }\n', 1)
+          assert c2 != c, 'reader statusBarHidden not found'
+          rc.write_text(c2)
+          print('reader status bar hidden via root')
           PY
 
       - name: Generate project
