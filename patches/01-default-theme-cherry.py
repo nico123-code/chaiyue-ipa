@@ -78,13 +78,16 @@ enum StatusBarHider {
     nonisolated(unsafe) static var hidden = false
     nonisolated(unsafe) private static var patched = Set<ObjectIdentifier>()
 
-    static func set(_ value: Bool) {
+    @discardableResult
+    static func set(_ value: Bool) -> String {
         hidden = value
+        var notes: [String] = []
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows {
                 guard let root = window.rootViewController else { continue }
                 patch(type(of: root))
+                notes.append("\\(Int(window.windowLevel.rawValue))/\\(String(describing: type(of: root)).prefix(18))/\\(root.prefersStatusBarHidden ? "H" : "S")\\(window.isKeyWindow ? "*" : "")")
                 var vc: UIViewController? = root
                 while let c = vc {
                     patch(type(of: c))
@@ -94,6 +97,7 @@ enum StatusBarHider {
                 }
             }
         }
+        return notes.joined(separator: " ")
     }
 
     nonisolated private static func patch(_ cls: AnyClass) {
@@ -133,7 +137,7 @@ c = rc.read_text()
 a1 = '{ _, v in app.readerBarsHidden = !v }'
 a2 = '.onDisappear { app.readerBarsHidden = false }'
 assert c.count(a1) == 1 and c.count(a2) == 1, 'reader status hooks not found'
-c = c.replace(a1, '{ _, v in app.readerBarsHidden = !v; StatusBarHider.set(!v) }', 1)
+c = c.replace(a1, '{ _, v in app.readerBarsHidden = !v; let r = StatusBarHider.set(!v); if !v { app.island.show("eye.slash", "诊断 " + r, duration: 6) } }', 1)
 c = c.replace(a2, '.onDisappear { app.readerBarsHidden = false; StatusBarHider.set(false) }', 1)
 rc.write_text(c)
 print('status bar hider window added')
